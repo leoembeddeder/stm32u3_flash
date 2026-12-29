@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(eeprom_tests C)
+enable_testing()
+add_executable(test_eeprom test_eeprom.c flash_mock.c ../FlashEPROM/FlashEPROM.c)
+target_include_directories(test_eeprom PRIVATE ../FlashEPROM)
+target_compile_definitions(test_eeprom PRIVATE FLASH_EEPROM_HOST_TEST STM32U385xx)
+target_compile_features(test_eeprom PRIVATE c_std_99)
+add_test(NAME eeprom COMMAND test_eeprom)

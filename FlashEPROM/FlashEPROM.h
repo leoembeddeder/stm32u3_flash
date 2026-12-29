@@ -40,6 +40,10 @@ typedef enum {
 
 #define _DATAWIDTH FLASH_EEPROM_WRITE_WIDTH
 
+/* Reserved in the Keil target. The built-in STM32U385 port may only use these pages. */
+#define EEPROM_FIRST_PAGE 123U
+#define EEPROM_PAGE_COUNT 5U
+
 #define CRC_CONTROL_ACTIVE   1U /* checksum calculation & verification enabled  */
 #define CRC_CONTROL_DEACTIVE 0U /* checksum calculation disabled                */
 
@@ -64,6 +68,8 @@ typedef struct {
     uint32_t _last_valid_addr;      /* Flash address of latest valid record */
     bool _has_valid_record;         /* True when a valid record exists in flash */
     bool _scanned;                  /* True after initial flash scan */
+    uint32_t _valid_in_page;
+    SYN_Status last_cleanup_status; /* Previous-page erase; separate from commit status. */
 } FLASH_EEPROM_h;
 
 /* Optional sector table lookup helpers (when FlashSectors.h is used) */
@@ -74,7 +80,7 @@ uint32_t _flash_sector_end_addr(uint32_t sector_num);
  * @brief Initialize virtual EEPROM using sector index from FlashSectors.h
  *        and default FLASH_EEPROM_WRITE_WIDTH.
  */
-void FlashEEPROM_init(FLASH_EEPROM_h *h, uint32_t start_flash_sector, uint32_t sectors_amount,
+SYN_Status FlashEEPROM_init(FLASH_EEPROM_h *h, uint32_t start_flash_sector, uint32_t sectors_amount,
                       uint32_t *flash_data, uint32_t data_size_byte, uint32_t CRC_control_flag);
 
 /**
@@ -90,7 +96,8 @@ SYN_Status FlashEEPROM_init_ex(FLASH_EEPROM_h *h, uint32_t start_addr, uint32_t 
  *
  * @return 0 on success,
  *         1 if newest record was corrupted and an older valid record was recovered,
- *         2 if no valid record exists (h->data is filled with 0xFF).
+ *         2 if no valid record exists (h->data is filled with 0xFF),
+ *         3 on invalid handle or read error (do not save defaults).
  */
 uint32_t read_data_from_FlashEEPROM(FLASH_EEPROM_h *h);
 
