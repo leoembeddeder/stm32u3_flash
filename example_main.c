@@ -22,6 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "FlashEPROM.h"
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -105,32 +106,24 @@ int main(void)
 	// make FlashEEPROM structure
 	FLASH_EEPROM_h flash_h;
 	// Init FlashEEPROM
-	FlashEEPROM_init(&flash_h, FLASH_SECTOR_3, 5, (uint32_t *)EEPROM.data, sizeof(EEPROM.data), CRC_CONTROL_ACTIVE);
+	if (FlashEEPROM_init(&flash_h, EEPROM_FIRST_PAGE, EEPROM_PAGE_COUNT,
+	                     EEPROM.data, sizeof(EEPROM.data), CRC_CONTROL_ACTIVE) != SYN_OK)
+		Error_Handler();
 	// Read data from flash
 	uint32_t status = read_data_from_FlashEEPROM(&flash_h);
+	if (status == 3U) Error_Handler();
+	if (status == 2U) memset(&EEPROM, 0, sizeof(EEPROM));
 
 
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  uint32_t i = 0;
+  EEPROM.val_1++;
+  if (write_to_FlashEEPROM_if_new_data(&flash_h) != SYN_OK) Error_Handler();
   while (1)
   {
-
-	if (i % 10 == 0)
-	{
-		// Change data every 10 cycle (about 2 sec)
-		EEPROM.val_1 += 1;
-		EEPROM.val_2 += 2;
-		EEPROM.val_3 += 3;
-		EEPROM.val_4 += 0.55;
-    }
-
-	write_to_FlashEEPROM_if_new_data(&flash_h);		// write if any data has changed
-	// write_to_FlashEEPROM(&flash_h); 				// Forced writing of data without checking for new values ​​(if required for some reason)*
 	HAL_Delay(200);
-	i++;
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -147,18 +140,41 @@ void SystemClock_Config(void)
   RCC_OscInitTypeDef RCC_OscInitStruct = {0};
   RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
 
+  /** Configure the System Power Supply
+  */
+  if (HAL_PWREx_ConfigSupply(PWR_SMPS_SUPPLY) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Enable Epod Booster
+  */
+  if (HAL_RCCEx_EpodBoosterClkConfig(RCC_EPODBOOSTER_SOURCE_MSIS, RCC_EPODBOOSTER_DIV1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_PWREx_EnableEpodBooster() != HAL_OK)
+  {
+    Error_Handler();
+  }
+
   /** Configure the main internal regulator output voltage
   */
-  __HAL_RCC_PWR_CLK_ENABLE();
-  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
+  if (HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
-  /** Initializes the RCC Oscillators according to the specified parameters
-  * in the RCC_OscInitTypeDef structure.
+  /** Set Flash latency before increasing MSIS
   */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
-  RCC_OscInitStruct.HSIState = RCC_HSI_ON;
-  RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
-  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;
+  __HAL_FLASH_SET_LATENCY(FLASH_LATENCY_2);
+
+  /** Initializes the CPU, AHB and APB buses clocks
+  */
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_MSIS;
+  RCC_OscInitStruct.MSISState = RCC_MSI_ON;
+  RCC_OscInitStruct.MSISSource = RCC_MSI_RC0;
+  RCC_OscInitStruct.MSISDiv = RCC_MSI_DIV1;
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
     Error_Handler();
@@ -167,13 +183,15 @@ void SystemClock_Config(void)
   /** Initializes the CPU, AHB and APB buses clocks
   */
   RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
-                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
-  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;
+                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2
+                              |RCC_CLOCKTYPE_PCLK3;
+  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_MSIS;
   RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
   RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;
   RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+  RCC_ClkInitStruct.APB3CLKDivider = RCC_HCLK_DIV1;
 
-  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_0) != HAL_OK)
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK)
   {
     Error_Handler();
   }

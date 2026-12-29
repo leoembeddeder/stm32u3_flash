@@ -25,6 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <inttypes.h>
 #include "FlashEPROM.h"
 #include <string.h>
 
@@ -52,17 +53,17 @@ void print_flash_status(const FLASH_EEPROM_h *store)
 	//printf("START_SECTOR          = %d\r\n",store->START_SECTOR);
 	//printf("SECTORS_AMOUNT        = %d\r\n",store->SECTORS_AMOUNT);
 	//printf("CRC_control_flag      = %d\r\n",store->CRC_control_flag);
-	printf("\r\n_last_seq	      = %d\r\n",store->_last_seq);
-	printf("_start_addr           = 0x%08x\r\n",store->_start_addr);
-	printf("_start_addr_2nd_page  = 0x%08x\r\n",store->_start_addr_2nd_page);
-	printf("data_regs_size        = %d\r\n",store->data_regs_size);
-	printf("_end_addr             = 0x%08x\r\n",store->_end_addr);
-	printf("_last_valid_add       = 0x%08x\r\n",store->_last_valid_addr);
-	printf("_res_addr             = 0x%08x\r\n",store->_res_addr);
-	printf("_write_width          = %d\r\n",store->_write_width);
-	printf("_payload_aligned_size = %d\r\n",store->_payload_aligned_size);
-	printf("_record_size          = %d\r\n",store->_record_size);
-	printf("_sector_size          = %d\r\n",store->_sector_size);
+	printf("\r\n_last_seq	      = %" PRIu32 "\r\n",store->_last_seq);
+	printf("_start_addr           = 0x%08" PRIx32 "\r\n",store->_start_addr);
+	printf("_start_addr_2nd_page  = 0x%08" PRIx32 "\r\n",store->_start_addr_2nd_page);
+	printf("data_regs_size        = %" PRIu32 "\r\n",store->data_regs_size);
+	printf("_end_addr             = 0x%08" PRIx32 "\r\n",store->_end_addr);
+	printf("_last_valid_add       = 0x%08" PRIx32 "\r\n",store->_last_valid_addr);
+	printf("_res_addr             = 0x%08" PRIx32 "\r\n",store->_res_addr);
+	printf("_write_width          = %" PRIu32 "\r\n",store->_write_width);
+	printf("_payload_aligned_size = %" PRIu32 "\r\n",store->_payload_aligned_size);
+	printf("_record_size          = %" PRIu32 "\r\n",store->_record_size);
+	printf("_sector_size          = %" PRIu32 "\r\n",store->_sector_size);
 
     printf("----------------------------------------------\r\n\r\n");
 }
@@ -140,9 +141,13 @@ int main(void)
   // make FlashEEPROM structure
   FLASH_EEPROM_h flash_h;
   // Init FlashEEPROM at Bank 1 top pages 123..127 (0x0807B000..0x0807FFFF, away from firmware in sectors 0..5)
-  FlashEEPROM_init(&flash_h, 123, 5, (uint32_t *)EEPROM.data, sizeof(EEPROM.data), CRC_CONTROL_ACTIVE);
+  if (FlashEEPROM_init(&flash_h, EEPROM_FIRST_PAGE, EEPROM_PAGE_COUNT,
+                       EEPROM.data, sizeof(EEPROM.data), CRC_CONTROL_ACTIVE) != SYN_OK)
+    Error_Handler();
   // Read data from flash
   uint32_t status = read_data_from_FlashEEPROM(&flash_h);
+  if (status == 3U) Error_Handler();
+  if (status == 1U) printf("Recovered previous EEPROM record\r\n");
   if(status == 0 || status == 1)
   {
     printf("EEPROM.val_1 = %d\r\n",EEPROM.val_1);
@@ -161,7 +166,16 @@ int main(void)
   }
 
 
-  uint32_t i = 0;
+  /* One update per boot. Run repeated wear tests on the host, not the board. */
+  EEPROM.val_1 += 1;
+  EEPROM.val_2 += 2;
+  EEPROM.val_3 += 3;
+  EEPROM.val_4 += 0.55f;
+  if (write_to_FlashEEPROM_if_new_data(&flash_h) != SYN_OK)
+    Error_Handler();
+  if (flash_h.last_cleanup_status != SYN_OK)
+    printf("EEPROM saved, previous page cleanup failed\r\n");
+  print_flash_status(&flash_h);
 
   
   /* USER CODE END 2 */
@@ -171,27 +185,7 @@ int main(void)
   while (1)
   {
 		
-	if (i % 1 == 0)
-	{
-		// Change data every 10 cycle (about 2 sec)
-		EEPROM.val_1 += 1;
-		EEPROM.val_2 += 2;
-		EEPROM.val_3 += 3;
-		EEPROM.val_4 += 0.55;
-    }
-
-	write_to_FlashEEPROM_if_new_data(&flash_h);		// write if any data has changed
-	// write_to_FlashEEPROM(&flash_h); 				// Forced writing of data without checking for new values ​​(if required for some reason)*
 	HAL_Delay(1000);
-	i++;
-	printf("EEPROM.val_1 = %d\r\n",EEPROM.val_1);
-	printf("EEPROM.val_2 = %d\r\n",EEPROM.val_2);
-	printf("EEPROM.val_3 = %d\r\n",EEPROM.val_3);
-	printf("EEPROM.val_4 = %f\r\n",EEPROM.val_4);
-	
-	printf("\r\nAfter every 1000ms write data to FlashEEPROM\r\n");
-	
-	print_flash_status(&flash_h);
 	
     /* USER CODE END WHILE */
 
