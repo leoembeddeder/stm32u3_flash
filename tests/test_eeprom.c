@@ -147,6 +147,33 @@ static void repeated_restarts(void)
     CHECK(save(645) == SYN_OK && boot() == 0 && data[0] == 645);
 }
 
+static void ecc_recovery(void)
+{
+    /* 1. Torn payload doubleword in newest slot -> recover previous valid record and advance */
+    reset_flash();
+    CHECK(boot() == 2 && save(10) == SYN_OK && save(11) == SYN_OK);
+    inject_ecc_error(BASE + 32);
+    CHECK(boot() == 1 && data[0] == 10 && data[1] == ~10U && data[2] == 30);
+    CHECK(save(12) == SYN_OK && h._last_valid_addr == BASE + 64);
+    CHECK(boot() == 0 && data[0] == 12);
+
+    /* 2. Torn trailer doubleword in newest slot -> recover previous valid record */
+    reset_flash();
+    CHECK(boot() == 2 && save(20) == SYN_OK && save(21) == SYN_OK);
+    inject_ecc_error(BASE + 32 + 24);
+    CHECK(boot() == 1 && data[0] == 20 && data[1] == ~20U && data[2] == 60);
+    CHECK(save(22) == SYN_OK && boot() == 0 && data[0] == 22);
+
+    /* 3. Torn first slot on next page after rollover -> recover old page, erase damaged page on next save */
+    reset_flash();
+    CHECK(boot() == 2);
+    for (unsigned i = 1; i <= 128; i++) CHECK(save(i) == SYN_OK);
+    inject_ecc_error(BASE + PAGE);
+    CHECK(boot() == 1 && data[0] == 128 && data[1] == ~128U && data[2] == 128 * 3);
+    CHECK(save(129) == SYN_OK && erases[1] == 1);
+    CHECK(boot() == 0 && data[0] == 129);
+}
+
 int main(void)
 {
     wear();
@@ -162,6 +189,7 @@ int main(void)
     io_errors();
     damaged_record();
     repeated_restarts();
+    ecc_recovery();
     printf("%u failures\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

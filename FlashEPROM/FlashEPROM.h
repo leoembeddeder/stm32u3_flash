@@ -20,6 +20,7 @@ typedef enum {
     SYN_INVALID_PARAM = -4,   /**< Invalid parameter passed */
     SYN_NOT_IMPLEMENTED = -5, /**< Function not implemented by port */
     SYN_NOT_FOUND = -6,       /**< Requested item not found */
+    SYN_ECC_ERROR = -7        /**< Uncorrectable double-bit flash ECC error */
 } SYN_Status;
 
 /**
@@ -149,5 +150,13 @@ SYN_Status syn_port_flash_write(uint32_t addr, const void *buf, size_t len);
  * @return Sector size in bytes.
  */
 uint32_t syn_port_flash_sector_size(uint32_t addr);
+
+/**
+ * @brief Handle a double-bit flash ECC NMI on STM32U385.
+ *
+ * Clears FLASH_ECCDR_ECCD (with DSB) and latches the fault for
+ * syn_port_flash_read(). Call from NMI_Handler(); return immediately when true.
+ */
+bool FlashEEPROM_HandleEccNmi(void);
 
 #endif /* FLASHEPROM_H_ */

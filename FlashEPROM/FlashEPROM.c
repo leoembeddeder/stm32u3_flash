@@ -145,6 +145,19 @@ SYN_Status syn_port_flash_write(uint32_t addr, const void *buf, size_t len)
     return SYN_OK;
 }
 
+static volatile bool g_eccd_fault = false;
+
+bool FlashEEPROM_HandleEccNmi(void)
+{
+    if ((FLASH->ECCDR & FLASH_ECCDR_ECCD) != 0U) {
+        FLASH->ECCDR = FLASH_ECCDR_ECCD;
+        __DSB();
+        g_eccd_fault = true;
+        return true;
+    }
+    return false;
+}
+
 SYN_Status syn_port_flash_read(uint32_t addr, void *buf, size_t len)
 {
     if (buf == NULL) {
@@ -154,8 +167,31 @@ SYN_Status syn_port_flash_read(uint32_t addr, void *buf, size_t len)
         return SYN_OK;
     }
     if (!eeprom_in_region(addr, len)) return SYN_INVALID_PARAM;
+
+    g_eccd_fault = false;
+    if ((FLASH->ECCDR & FLASH_ECCDR_ECCD) != 0U) {
+        FLASH->ECCDR = FLASH_ECCDR_ECCD;
+        __DSB();
+    }
+
     memcpy(buf, (const void *)(uintptr_t)addr, len);
+    __DSB();
+
+    if (g_eccd_fault || ((FLASH->ECCDR & FLASH_ECCDR_ECCD) != 0U)) {
+        FLASH->ECCDR = FLASH_ECCDR_ECCD;
+        __DSB();
+        g_eccd_fault = false;
+        return SYN_ECC_ERROR;
+    }
+
     return SYN_OK;
+}
+
+#else
+
+bool FlashEEPROM_HandleEccNmi(void)
+{
+    return false;
 }
 
 #endif /* !FLASH_EEPROM_HOST_TEST && !FLASH_EEPROM_EXTERNAL_PORT */
@@ -223,6 +259,11 @@ static SYN_Status check_blank(uint32_t addr, uint32_t len, bool *blank)
     while (len) {
         uint32_t n = len < sizeof(buf) ? len : sizeof(buf);
         SYN_Status st = syn_port_flash_read(addr, buf, n);
+        if (st == SYN_ECC_ERROR) {
+            /* An ECC double-error proves this range is not erased/blank. */
+            *blank = false;
+            return SYN_OK;
+        }
         if (st != SYN_OK) return st;
         for (uint32_t i = 0; i < n; i++) {
             if (buf[i] != 0xFFU) return SYN_OK;
@@ -240,6 +281,7 @@ static SYN_Status read_slot(const FLASH_EEPROM_h *h, uint32_t addr, bool verify,
     FlashEepromTrailer tr;
     *seq = 0;
     SYN_Status st = syn_port_flash_read(addr + h->_payload_aligned_size, &tr, sizeof(tr));
+    if (st == SYN_ECC_ERROR) return SYN_OK; /* Treat torn trailer as invalid slot. */
     if (st != SYN_OK) return st;
     if ((tr.magic != FLASH_EEPROM_TRAILER_MAGIC && tr.magic != FLASH_EEPROM_LEGACY_MAGIC) ||
         !tr.seq || tr.seq == UINT32_MAX || tr.inv_crc != ~tr.crc32) return SYN_OK;
@@ -253,6 +295,7 @@ static SYN_Status read_slot(const FLASH_EEPROM_h *h, uint32_t addr, bool verify,
         while (left) {
             uint32_t n = left < sizeof(buf) ? left : sizeof(buf);
             st = syn_port_flash_read(addr, buf, n);
+            if (st == SYN_ECC_ERROR) return SYN_OK; /* Treat torn payload as invalid slot. */
             if (st != SYN_OK) return st;
             crc = crc_update(crc, buf, n);
             addr += n;
